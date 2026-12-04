@@ -2199,7 +2199,7 @@ or one per line" rows="4" style="resize:vertical"></textarea>
 <div class="card">
 <div class="settings-section-title">📊 Dual Momentum Defaults</div>
 <div style="margin:4px 0 8px"><button class="preset-btn" id="s-dm-preset-a" onclick="applyDmPresetA()">Apply research preset A</button>
-<div style="font-size:10px;color:var(--fog);margin-top:3px">Lookback 120 · 5 slots · rebalance 10 days · Nifty 200DMA ON · skim 25% · hurdle 6% · compound ON. From the 2019–2026 real-data research (median 22% CAGR, worst drawdown 16% across 21 start dates). Not a guarantee.</div></div>
+<div style="font-size:10px;color:var(--fog);margin-top:3px">Lookback 60 · 3 slots · rebalance 7 days · Nifty 200DMA ON · skim 25% · hurdle 6% · compound ON. Research Core DM list, real-data backtests: 23.6%/yr from 2019, 33.0% from 2022, 25.0% from May-2024 before tax (≈18–23% after tax); worst drawdown ≈18–20%. Sensitive to the 7-day rebalance. Not a guarantee.</div></div>
 <div class="form-row">
 <div class="form-group"><label class="form-label">DM Capital ₹</label><input class="form-input" id="s-mom-capital-disp" readonly="" style="opacity:.6" title="Set on Portfolio → Capital Allocation" type="number"/><div style="font-size:10px;color:var(--sky);margin-top:3px;cursor:pointer" onclick="switchStrategy('portfolio',null)">✏️ Set on Portfolio → Capital Allocation</div></div>
 <div class="form-group"><label class="form-label">Top N Picks (Slots)</label><input class="form-input" id="s-mom-slots" type="number"/></div>
@@ -2993,7 +2993,7 @@ let S = {
   config: {
     capital:157731, slots:40, avgFall:6.0, minProfit:200,
     incentive:0, brokerage:25, buyOnRise:false, sellOnFall:true,
-    momCapital:300000, dmSlots:3, dmSkim:25, dmHurdle:6, dmLookback:182,
+    momCapital:300000, dmSlots:3, dmSkim:25, dmHurdle:6, dmLookback:60,
     dmFriction:0.12, dmNiftyFilter:true, liquid:0.06,
     slippage:0.05,
     requireVerified:true,   // A5-3: LIFO ranking uses only the verified EOD2 52-week low (a quote/Yahoo fallback is excluded)
@@ -3006,7 +3006,7 @@ let S = {
     fixedTargetOn:false, fixedTargetPct:8,
     // D4 — '52 week low' method: 'spike' (filtered) or 'raw' (sheet-exact MIN over 364d)
     wl52Method:'spike',
-    dmRebalanceDays:30,  // rebalance interval: 7, 15, 30, or custom
+    dmRebalanceDays:7,  // rebalance interval: 7, 15, 30, or custom
     eod2BaseUrl:'https://amit-alphasetup.github.io/market-data/',   // A2-5: EOD2 v3 source. A6-6: the app-local ./data/ mirror fallback is removed (a saved eod2UseMirror value is ignored)
   }
 };
@@ -5211,7 +5211,7 @@ function clearRebalPresets(){
 }
 
 // R16: one-tap DM preset A (Apd's choice from the real-data research). Fills the Settings fields, then saves through the normal path.
-const DM_PRESET_A={dmLookback:120,dmSlots:5,dmRebalanceDays:10,dmNiftyFilter:true,dmSkim:25,dmHurdle:6,dmCompound:true};
+const DM_PRESET_A={dmLookback:60,dmSlots:3,dmRebalanceDays:7,dmNiftyFilter:true,dmSkim:25,dmHurdle:6,dmCompound:true};
 function applyDmPresetA(){
   const P=DM_PRESET_A;
   if(!confirm(`Apply DM preset A?
@@ -7581,7 +7581,7 @@ async function computeDMSignal(){
   const btn=document.getElementById('dm-compute-btn'),prog=document.getElementById('dm-progress');btn.disabled=true;btn.textContent='Computing…';prog.style.display='block';
   try{
     const etfs=getMomUniverse().filter(x=>x!=='NIFTYBEES'&&!(typeof DHC_EXCLUDED!=='undefined'&&DHC_EXCLUDED.has(x))),needed=[...etfs,'NIFTYBEES'];
-    const now=Date.now()/1000,startTs=Math.floor(now-(lookback+250)*86400),endTs=Math.floor(now+86400),histMap={},failures=[];
+    const now=Date.now()/1000,startTs=Math.floor(now-(Math.max(lookback,120)+250)*86400),endTs=Math.floor(now+86400),histMap={},failures=[];
     // A2-6: the signal reads ONE pinned snapshot handle (preview run); a data problem while opening it is a failed signal, never a partial one
     let sctx=null,snapErr='';try{sctx=await EOD2Store.startRun('DM-SIGNAL',{mode:'preview'});}catch(e){snapErr=e?.message||String(e);}
     const rows=await mapWithConcurrency(needed,2,async sym=>{if(!sctx)return{sym,error:snapErr||'snapshot unavailable'};prog.textContent=`Fetching ${sym}…`;try{const h=await fetchHistDaily(sym,resolveYf(sym),startTs,endTs,sctx);if(!h||!Object.keys(h).length)return{sym,error:'no historical bars'};return{sym,h};}catch(e){return{sym,error:e?.message||String(e)}}});
@@ -7910,7 +7910,8 @@ async function runDMBacktestCore(p){
   if(!etfs.includes('NIFTYBEES'))etfs.push('NIFTYBEES'); // NIFTYBEES always included (benchmark)
 
   const endTs=Math.floor(new Date(toDate).getTime()/1000)+86400;
-  const startTs=Math.floor(new Date(fromDate).getTime()/1000)-(lookback+220)*86400;
+  // History must cover BOTH the lookback and the 200-session Nifty filter: lookback+220 calendar days is < 200 sessions for lookback < ~75
+  const startTs=Math.floor(new Date(fromDate).getTime()/1000)-(Math.max(lookback,120)+220)*86400;
 
   if(!histMap){
     histMap={};
@@ -15052,7 +15053,7 @@ window.addEventListener('unhandledrejection',e=>{
 // bytes with the 64 hex digits below replaced by zeros. Never edit by hand.
 const APP_VERSION='3.22';
 const APP_BUILD='2026-11-13-v3.22-R27';
-const APP_SOURCE_SHA256='7de6cb800f3257d2681b337d125d3c38e853f39b06c11152750d1c581de246f9';
+const APP_SOURCE_SHA256='93417cb7b53bab971287083b135b4f3f5ab03f1e9599919cada1a7adb7334c53';
 function getBuildStamp(){ return APP_BUILD+' · '+APP_SOURCE_SHA256.slice(0,12); }
 // Every export and every result carries the full 64-char hash (no runtime fetch of location.href).
 function appProvenance(){ return {appVersion:APP_VERSION,appBuild:APP_BUILD,appSourceSha256:APP_SOURCE_SHA256}; }
@@ -15212,7 +15213,7 @@ runDMBacktestCore=(function(core){const w=async function(p){p=p||{};
   return eod2GuardRun('DM',p.fromDate,p.toDate,async ctx=>{
     const lookback=finiteParam(p.lookback,182,{min:1,integer:true});
     const etfs=[...(p.etfs||(p.universeSnapshot?p.universeSnapshot.filter(e=>enginesFromLegacyRow(e).includes('DM')).map(e=>e.sym):getMomUniverse()).filter(sy=>!DHC_EXCLUDED.has(sy)))];if(!etfs.includes('NIFTYBEES'))etfs.push('NIFTYBEES');
-    const endTs=Math.floor(new Date(p.toDate).getTime()/1000)+86400,startTs=Math.floor(new Date(p.fromDate).getTime()/1000)-(lookback+220)*86400;
+    const endTs=Math.floor(new Date(p.toDate).getTime()/1000)+86400,startTs=Math.floor(new Date(p.fromDate).getTime()/1000)-(Math.max(lookback,120)+220)*86400;   // same window as the core (200-session Nifty filter)
     // R10: LIQUIDBEES is loaded for valuing the liquid sleeve only; the core still ranks p.etfs / the DM universe
     const q=await eod2PrepareCoreParams(p,ctx,{syms:etfs.includes('LIQUIDBEES')?etfs:[...etfs,'LIQUIDBEES'],from:fmt(new Date(startTs*1000)),to:fmt(new Date(endTs*1000)),withIndex:false});
     return q.error?q:core(q);
@@ -17918,7 +17919,7 @@ const TESTED_LIST=Object.freeze({name:'Research Core list',
   DM:Object.freeze(['JUNIORBEES','MID150BEES','BANKBEES','PSUBNKBEES','ITBEES','PHARMABEES','AUTOBEES','CONSUMBEES','GOLDBEES','SILVERBEES','HDFCSML250','MOM30IETF','MOMENTUM50','MAFANG','MON100','MONQ50','CPSEETF','INFRAIETF','MOREALTY','MODEFENCE','METALIETF','ALPHA','NEXT50IETF','OILIETF','EQUAL50ADD','PVTBANIETF','GROWWPOWER'])});
 // R21: the settings that combined backtest ran with (LIFO: report_COMBO_6L runner; DM: preset A). Capital is not changed.
 const TESTED_SETTINGS=Object.freeze({slots:15,avgFall:5,minProfit:300,minVol:50000,maxLots:2,maxScan:20,maxBuysPerDay:3,maxAvgPerDay:1,fixedTargetOn:true,fixedTargetPct:15,
-  highGuard:false,lifoCompound:true,sellOnFall:true,buyOnRise:true,dmLookback:120,dmSlots:5,dmRebalanceDays:10,dmNiftyFilter:true,dmSkim:25,dmHurdle:6,dmCompound:true});
+  highGuard:false,lifoCompound:true,sellOnFall:true,buyOnRise:true,dmLookback:60,dmSlots:3,dmRebalanceDays:7,dmNiftyFilter:true,dmSkim:25,dmHurdle:6,dmCompound:true});
 function testedSettingsText(){const T=TESTED_SETTINGS;return `LIFO: ${T.slots} slots · buy the ETFs nearest their 52-week low on a rising day · average after a ${T.avgFall}% fall (max ${T.maxLots} lots) · sell at a fixed ${T.fixedTargetPct}% target on a falling day · min profit ₹${T.minProfit} · compound ON\nDM: top ${T.dmSlots} by ${T.dmLookback}-day return · rebalance every ${T.dmRebalanceDays} days · Nifty 200DMA filter ON · skim at ${T.dmSkim}% · hurdle ${T.dmHurdle}% · compound ON`;}
 function testedSettingsDiff(){return Object.entries(TESTED_SETTINGS).filter(([k,v])=>S.config[k]!==v).map(([k])=>k);}
 function testedAssetClass(sym){return sym==='LIQUIDBEES'?'debt':/GOLD|SILV/.test(sym)?'gold':/MAFANG|MON100|MONQ50|HNGSNG/.test(sym)?'international':'equity';}
