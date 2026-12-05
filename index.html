@@ -9140,16 +9140,23 @@ async function preflight(contract,snapshot){
   return pf;
 }
 // In-run gaps: a run that ends with execution or valuation gaps is not a result.
-function runRefusal(run){
-  const eg=(run&&run.executionGaps)||[],vg=(run&&run.valuationGaps)||[];
+// opt.lastMark: the engine values a held symbol with no bar that day at its LAST REAL CLOSE (LIFO does; DM uses the
+// entry price, so DM stays strict). Then a valuation gap is a reporting note, not a wrong number: research runs proceed,
+// certified runs still refuse. Execution gaps (no fill price) always refuse.
+function runRefusal(run,opt={}){
+  const eg=(run&&run.executionGaps)||[],vgAll=(run&&run.valuationGaps)||[];
+  const mode=opt.mode||(run&&run.mode)||'research';
+  const vg=(opt.lastMark&&mode!=='certified')?[]:vgAll;
   if(!eg.length&&!vg.length)return null;
   return{refused:true,message:`Run refused — ${eg.length} execution / ${vg.length} valuation gaps`,executionGaps:eg,valuationGaps:vg};
 }
 // The ONE place that decides what a result may be called.
 function resultLabel(engine,pf,run){
-  const eng=String(engine).toUpperCase(),mode=(run&&run.mode)||'research',ref=runRefusal(run);
+  const eng=String(engine).toUpperCase(),mode=(run&&run.mode)||'research',ref=runRefusal(run,{lastMark:eng==='LIFO',mode});
   if(mode==='preview')return 'PREVIEW — not actionable';
   if(ref)return ref.message;
+  const _vgN=((run&&run.valuationGaps)||[]).length;
+  if(_vgN){const c=pf&&pf.counts;return `RESEARCH — ${c?c.candidatesRetained:0}/${c?c.candidates:0} candidates · ${_vgN} held-ETF day(s) with no NSE bar, valued at the last real close`;}
   if(mode==='certified'&&pf&&pf.canCertifyData&&ENGINE_CERTIFIABLE[eng]===true)return 'CERTIFIED';
   if(mode==='certified'&&pf&&pf.canCertifyData)return 'RESEARCH (engine fixes pending)';
   const c=pf&&pf.counts;return `RESEARCH — ${c?c.candidatesRetained:0}/${c?c.candidates:0} candidates`;
@@ -10369,7 +10376,7 @@ async function runLifoBacktest(){
   BT.running=false;btn.disabled=false;btn.textContent='▶ Run Backtest';
 
   if(result.error){setBtStatus(result.error);toast(result.error,'err');return;}
-  { const _ref=runRefusal(result); if(_ref){ renderPreflightPanel('lifo-preflight',_gate.pf,{refusal:_ref}); setBtStatus(_ref.message); toast(_ref.message,'err'); return; }
+  { const _ref=runRefusal(result,{lastMark:true,mode:_gate.mode}); if(_ref){ renderPreflightPanel('lifo-preflight',_gate.pf,{refusal:_ref}); setBtStatus(_ref.message); toast(_ref.message,'err'); return; }
     eod2ShowResultLabel('lifo-preflight',resultLabel('LIFO',_gate.pf,{mode:_gate.mode,executionGaps:result.executionGaps,valuationGaps:result.valuationGaps})); }
 
   BT.trades=result.trades;BT.dailyLog=result.dailyLog;
@@ -15053,7 +15060,7 @@ window.addEventListener('unhandledrejection',e=>{
 // bytes with the 64 hex digits below replaced by zeros. Never edit by hand.
 const APP_VERSION='3.22';
 const APP_BUILD='2026-11-13-v3.22-R27';
-const APP_SOURCE_SHA256='93417cb7b53bab971287083b135b4f3f5ab03f1e9599919cada1a7adb7334c53';
+const APP_SOURCE_SHA256='7292509a8711680abe4c6411a92dbfc06121b95839eb5f38229eb8726146b281';
 function getBuildStamp(){ return APP_BUILD+' · '+APP_SOURCE_SHA256.slice(0,12); }
 // Every export and every result carries the full 64-char hash (no runtime fetch of location.href).
 function appProvenance(){ return {appVersion:APP_VERSION,appBuild:APP_BUILD,appSourceSha256:APP_SOURCE_SHA256}; }
@@ -17836,7 +17843,7 @@ async function paperReplay(){
       try{
         const g=await paperPreflight('LIFO',q.lifo);if(!g.ok)throw new Error(g.msg);
         g.ex.forEach(x=>out.excluded.push('LIFO '+x));
-        const r=await runLifoBacktestCore({...q.lifo,...(g.ex.length?{excludeSyms:g.ex}:{}),statusCb:st}),ref=r.error?{message:r.error}:runRefusal(r);
+        const r=await runLifoBacktestCore({...q.lifo,...(g.ex.length?{excludeSyms:g.ex}:{}),statusCb:st}),ref=r.error?{message:r.error}:runRefusal(r,{lastMark:true,mode:'research'});
         if(ref)out.errors.push('LIFO: '+ref.message);
         else{
           out.lifoEnd=r.equity&&r.equity.length?r.equity[r.equity.length-1].eq:p.lifoCapital;
